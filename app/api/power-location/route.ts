@@ -3,6 +3,12 @@ import { z } from "zod"
 
 export const maxDuration = 30
 
+const InputSchema = z.object({
+  date: z.string().max(20).regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format"),
+  time: z.string().max(10).regex(/^\d{2}:\d{2}$/, "Invalid time format"),
+  location: z.string().min(1).max(200),
+})
+
 const PowerLocationSchema = z.object({
   city: z.string().describe("The name of the city"),
   country: z.string().describe("The country the city is in"),
@@ -10,6 +16,14 @@ const PowerLocationSchema = z.object({
   description: z.string().describe("A 2-3 sentence mystical description of why this is their power location, referencing astrocartography concepts"),
   theme: z.string().describe("A short 2-4 word cosmic theme for this location, e.g. 'Abundance & Growth' or 'Creative Awakening'"),
 })
+
+function sanitizeForPrompt(input: string): string {
+  return input
+    .replace(/[<>{}[\]\\]/g, "")
+    .replace(/\n/g, " ")
+    .trim()
+    .slice(0, 200)
+}
 
 const POWER_LOCATIONS = [
   { city: "Kyoto", country: "Japan", planetaryLine: "Jupiter", description: "Your Jupiter line passes directly through this ancient city of temples and transformation. Here, the planet of expansion and abundance activates your chart's house of higher purpose, opening doors to wisdom and prosperity that align with your soul's deepest calling.", theme: "Abundance & Wisdom" },
@@ -38,7 +52,16 @@ function hashBirthData(date: string, time: string, location: string): number {
 }
 
 export async function POST(req: Request) {
-  const { date, time, location } = await req.json()
+  const body = await req.json()
+  const parsed = InputSchema.safeParse(body)
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid input" }, { status: 400 })
+  }
+
+  const { date, time, location } = parsed.data
+  const safeDate = sanitizeForPrompt(date)
+  const safeTime = sanitizeForPrompt(time)
+  const safeLocation = sanitizeForPrompt(location)
 
   try {
     const result = await generateText({
@@ -46,9 +69,9 @@ export async function POST(req: Request) {
       output: Output.object({ schema: PowerLocationSchema }),
       prompt: `You are a mystical astrocartography expert. Based on the following birth details, determine the user's ultimate "Power Location" — a single city in the world where their planetary lines converge for maximum life potential.
 
-Birth Date: ${date}
-Birth Time: ${time}
-Birth Location: ${location}
+Birth Date: ${safeDate}
+Birth Time: ${safeTime}
+Birth Location: ${safeLocation}
 
 Choose an interesting, real city that would be compelling and inspiring. Consider the planetary lines (Jupiter for abundance, Venus for love, Sun for vitality, Moon for emotional fulfillment, etc.) and pick one that creates a powerful narrative. The city should be somewhat unexpected and exciting — not the most obvious choice.
 

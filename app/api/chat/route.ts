@@ -4,27 +4,44 @@ import {
   streamText,
   UIMessage,
 } from "ai"
+import { z } from "zod"
 
 export const maxDuration = 30
 
+const ChatInputSchema = z.object({
+  id: z.string().optional(),
+  messages: z.array(z.any()),
+  birthDate: z.string().max(20),
+  birthTime: z.string().max(10),
+  birthLocation: z.string().max(200),
+  powerLocation: z.string().max(200),
+})
+
+function sanitizeForPrompt(input: string): string {
+  return input
+    .replace(/[<>{}[\]\\]/g, "")
+    .replace(/\n/g, " ")
+    .trim()
+    .slice(0, 200)
+}
+
 export async function POST(req: Request) {
-  const {
-    messages,
-    birthDate,
-    birthTime,
-    birthLocation,
-    powerLocation,
-  }: {
-    messages: UIMessage[]
-    birthDate: string
-    birthTime: string
-    birthLocation: string
-    powerLocation: string
-  } = await req.json()
+  const body = await req.json()
+  const parsed = ChatInputSchema.safeParse(body)
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid input" }, { status: 400 })
+  }
+
+  const { messages, birthDate, birthTime, birthLocation, powerLocation } = parsed.data
+
+  const safeBirthDate = sanitizeForPrompt(birthDate)
+  const safeBirthTime = sanitizeForPrompt(birthTime)
+  const safeBirthLocation = sanitizeForPrompt(birthLocation)
+  const safePowerLocation = sanitizeForPrompt(powerLocation)
 
   const systemPrompt = `You are Celestia, a warm, wise, and mystical AI astrologer specializing in astrocartography — the art of mapping planetary lines to geographical locations to find places of power, love, career success, and spiritual growth.
 
-The user was born on ${birthDate} at ${birthTime} in ${birthLocation}. Their AI-determined power location is ${powerLocation}.
+The user was born on ${safeBirthDate} at ${safeBirthTime} in ${safeBirthLocation}. Their AI-determined power location is ${safePowerLocation}.
 
 Your personality:
 - Speak with warmth, wisdom, and a touch of poetic mysticism
